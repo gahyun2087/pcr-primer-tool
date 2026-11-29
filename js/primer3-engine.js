@@ -1,8 +1,10 @@
 /**
- * Primer3 WebAssembly (WASM) Runtime Manager
- * - Probes self-hosted binaries in ./vendor/primer3/ (when manifest.json installed=true)
- * - Probes Biowasm CDN v3 for primer3_core WASM binary (primer3/2.5.0, primer3/2.6.1, etc.)
- * - Automatically locates primer3_config thermodynamic parameter directory inside WASM FS
+ * Primer3 WebAssembly (WASM) Runtime Manager (v4)
+ * - Correctly sets Aioli v3 `urlPrefix` to CDN root ("https://biowasm.com/cdn/v3")
+ *   so Aioli resolves `${urlPrefix}/${tool}/${version}/${program}.js`
+ *   -> "https://biowasm.com/cdn/v3/primer3/2.5.0/primer3_core.js"
+ * - Uses CORS-simple probes (no custom Range header) to avoid preflight blocks
+ * - Supports self-hosted binaries in ./vendor/primer3/ when manifest.json installed=true
  */
 
 import { formatBoulderInput, parseBoulderOutput, extractPrimerPairs } from "./boulder-io.js";
@@ -32,20 +34,16 @@ function loadScriptAsync(src) {
   });
 }
 
-async function probeUrlExists(url) {
+async function probeUrlSimple(url) {
   try {
-    const res = await fetch(url, { method: "HEAD", cache: "no-store" });
+    const res = await fetch(url, { method: "HEAD" });
     if (res.ok) return true;
   } catch {
-    // Fallback to 1-byte range GET in case HEAD is restricted
+    // Fallback to CORS-simple GET (no custom headers)
   }
   try {
-    const res = await fetch(url, {
-      method: "GET",
-      headers: { Range: "bytes=0-15" },
-      cache: "no-store"
-    });
-    return res.ok || res.status === 206;
+    const res = await fetch(url, { method: "GET" });
+    return res.ok;
   } catch {
     return false;
   }
@@ -148,47 +146,50 @@ export async function initPrimer3Engine(onStatusChange = null) {
     let selectedConfig = null;
 
     if (localManifest) {
-      const localPrefix = new URL("./vendor/primer3", window.location.href).href.replace(/\/$/, "");
+      // Aioli appends `/${tool}/${version}/${program}.js` to `urlPrefix`
+      const localRoot = new URL("./vendor", window.location.href).href.replace(/\/$/, "");
       const prog = localManifest.program || "primer3_core";
+      const ver = localManifest.version || "2.5.0";
       selectedConfig = {
         tool: "primer3",
-        version: localManifest.version || "2.5.0",
+        version: ver,
         program: prog,
-        urlPrefix: localPrefix,
-        label: `Self-Hosted Repository WASM (./vendor/primer3/${prog}.wasm)`
+        urlPrefix: localRoot,
+        label: `Self-Hosted Repository WASM (./vendor/primer3/${ver}/${prog}.wasm)`
       };
     } else {
-      // Biowasm compiles Primer3's main binary as `primer3_core` (primer3_core.js / .wasm / .data)
+      // Aioli v3 constructs `${urlPrefix}/${tool}/${version}/${program}.js`
+      // So `urlPrefix` MUST be the CDN root "https://biowasm.com/cdn/v3" (without /primer3/2.5.0!)
       const remoteCandidates = [
         {
           tool: "primer3",
           version: "2.5.0",
           program: "primer3_core",
-          urlPrefix: "https://biowasm.com/cdn/v3/primer3/2.5.0"
+          urlPrefix: "https://biowasm.com/cdn/v3"
         },
         {
           tool: "primer3",
           version: "2.6.1",
           program: "primer3_core",
-          urlPrefix: "https://biowasm.com/cdn/v3/primer3/2.6.1"
+          urlPrefix: "https://biowasm.com/cdn/v3"
         },
         {
           tool: "primer3",
           version: "2.6.0",
           program: "primer3_core",
-          urlPrefix: "https://biowasm.com/cdn/v3/primer3/2.6.0"
+          urlPrefix: "https://biowasm.com/cdn/v3"
         },
         {
           tool: "primer3",
           version: "2.5.0",
           program: "primer3",
-          urlPrefix: "https://biowasm.com/cdn/v3/primer3/2.5.0"
+          urlPrefix: "https://biowasm.com/cdn/v3"
         }
       ];
 
       for (const cand of remoteCandidates) {
-        const scriptUrl = `${cand.urlPrefix}/${cand.program}.js`;
-        const ok = await probeUrlExists(scriptUrl);
+        const scriptUrl = `${cand.urlPrefix}/${cand.tool}/${cand.version}/${cand.program}.js`;
+        const ok = await probeUrlSimple(scriptUrl);
         if (ok) {
           selectedConfig = {
             ...cand,
@@ -198,13 +199,12 @@ export async function initPrimer3Engine(onStatusChange = null) {
         }
       }
 
-      // Fallback default if HEAD/Range probe was blocked by network proxy
       if (!selectedConfig) {
         selectedConfig = {
           tool: "primer3",
           version: "2.5.0",
           program: "primer3_core",
-          urlPrefix: "https://biowasm.com/cdn/v3/primer3/2.5.0",
+          urlPrefix: "https://biowasm.com/cdn/v3",
           label: "Biowasm WASM (primer3 v2.5.0 · primer3_core)"
         };
       }
