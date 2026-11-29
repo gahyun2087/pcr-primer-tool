@@ -152,9 +152,8 @@ export function findBindingSites(template, primerSeq, isReverse = false, maxMism
       if (template[i + j] !== querySense[j]) {
         mm++;
         if (mm > maxMismatches) break;
-        // Primer 5'->3' position (1-based)
         const primerPos5to3 = isReverse ? L - j : j + 1;
-        const distFrom3Prime = L - primerPos5to3; // 0 means 3'-terminal base
+        const distFrom3Prime = L - primerPos5to3;
         details.push({
           primerPos5to3,
           distFrom3Prime,
@@ -209,7 +208,6 @@ export function buildDimerSchematic(seqA, seqB, labelA = "Primer A", labelB = "P
   let bestShift = 0;
   let bestMatches = 0;
 
-  // Shift revB relative to seqA: shift in [-(lenB - 1), lenA - 1]
   for (let shift = -(lenB - 1); shift <= lenA - 1; shift++) {
     let matches = 0;
     let threePrimeBonus = 0;
@@ -218,7 +216,6 @@ export function buildDimerSchematic(seqA, seqB, labelA = "Primer A", labelB = "P
       if (i >= 0 && i < lenA) {
         if (isComplement(seqA[i], revB[j])) {
           matches++;
-          // Check if near 3' end of seqA (i >= lenA - 3) or 3' end of revB (j <= 2)
           if (i >= lenA - 3 || j <= 2) threePrimeBonus += 0.5;
         }
       }
@@ -233,7 +230,6 @@ export function buildDimerSchematic(seqA, seqB, labelA = "Primer A", labelB = "P
 
   const minPos = Math.min(0, bestShift);
   const maxPos = Math.max(lenA, bestShift + lenB);
-  const width = maxPos - minPos;
 
   let topLine = "";
   let midLine = "";
@@ -271,7 +267,6 @@ export function buildHairpinSchematic(seq) {
   let bestStem = 0;
   let bestFold = Math.floor(L / 2);
 
-  // Test fold points with minimum 3-nt hairpin loop
   for (let fold = 4; fold <= L - 4; fold++) {
     let stem = 0;
     let offset = 0;
@@ -320,7 +315,7 @@ export function buildHairpinSchematic(seq) {
   return {
     stemLength: bestStem,
     diagram: [
-      `5'-${paddedUpper}\`,
+      `5'-${paddedUpper}\\`,
       `   ${bonds} ) Loop`,
       `3'-${paddedLower}/`
     ].join("\n")
